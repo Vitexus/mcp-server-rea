@@ -1,0 +1,24 @@
+mcprack-mcp-server-rea
+======================
+
+The mcprack catalog entry does not run /usr/bin/mcp-server-rea directly. Its
+command is /usr/lib/mcprack-mcp-server-rea/connect, which hands the connection
+to mcp-server-rea.socket. Every connection runs as the user mcp-server-rea in
+a bubblewrap sandbox without network access.
+
+Each mcprack account has a data identifier UID, printed by
+"mcprack user uid <name>". It is never reused.
+
+  /var/lib/mcp-server-rea/targets/uUID  files to analyse, /targets in the
+                                        sandbox (read-only there)
+  /var/lib/mcp-server-rea/work/uUID     results, /work in the sandbox
+
+Users have no upload function. The administrator creates targets/uUID and copies
+files there; they must be readable by the group mcp-server-rea.
+
+Limits: 2 GB of memory per connection, 4 GB together, 16 connections.
+
+The tenant is chosen by the caller of the socket. Only root and the group
+mcprack can connect, so it is as trustworthy as the mcprack account itself.
+
+The sandbox needs unprivileged user namespaces.

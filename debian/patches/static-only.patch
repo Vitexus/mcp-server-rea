@@ -1,0 +1,218 @@
+diff --git a/src/config/environment.ts b/src/config/environment.ts
+index 9adad7eb97..6ac4db6175 100644
+--- a/src/config/environment.ts
++++ b/src/config/environment.ts
+@@ -35,6 +35,7 @@ import {
+ } from "./mcpStartupBudgets.js";
+ import { mcpToolsListPageBytesSchema } from "./mcpToolsListPageBudget.js";
+ import { mcpToolFamiliesSchema } from "./mcpToolFamilies.js";
++import { mcpStaticOnlySchema } from "./mcpStaticOnly.js";
+ import { parseLoaderArgs, parseStringArray } from "./parsers.js";
+ import { processStartConfigurationSchema } from "./processStart.js";
+ import { parseJebMcpEndpoint } from "./jebMcpEndpoint.js";
+@@ -112,6 +113,7 @@ const environmentSchema = z.object({
+   REA_MCP_DOCTOR_DEADLINE_MS: mcpDoctorDeadlineMsSchema.optional(),
+   REA_MCP_INPUT_SCHEMA_PROFILE: mcpInputSchemaProfileSchema.optional(),
+   REA_MCP_TOOL_FAMILIES: mcpToolFamiliesSchema.optional(),
++  REA_MCP_STATIC_ONLY: mcpStaticOnlySchema.optional(),
+   REA_MCP_OUTPUT_SCHEMA_PROFILE: mcpOutputSchemaProfileSchema.optional(),
+   REA_MCP_TOOL_CATALOG_PROFILE: mcpToolCatalogProfileSchema.optional(),
+   REA_JEB_MCP_URL: z
+diff --git a/src/config/mcpStaticOnly.ts b/src/config/mcpStaticOnly.ts
+new file mode 100644
+index 0000000000..fd1f00baa4
+--- /dev/null
++++ b/src/config/mcpStaticOnly.ts
+@@ -0,0 +1,11 @@
++import { z } from "zod";
++
++import { optionalSettingParser } from "./optionalSetting.js";
++
++export const mcpStaticOnlySchema = z.enum(["0", "1"]);
++
++export const parseMcpStaticOnly = optionalSettingParser(
++  "REA_MCP_STATIC_ONLY",
++  mcpStaticOnlySchema,
++  'REA_MCP_STATIC_ONLY must be "0" (default) or "1".',
++);
+diff --git a/src/config/parseConfig.ts b/src/config/parseConfig.ts
+index 7d47bc649c..bc4b7b5ce5 100644
+--- a/src/config/parseConfig.ts
++++ b/src/config/parseConfig.ts
+@@ -171,6 +171,7 @@ export const parseConfig = (
+     ...(env.REA_MCP_TOOL_FAMILIES === undefined
+       ? {}
+       : { mcpToolFamilies: env.REA_MCP_TOOL_FAMILIES }),
++    ...(env.REA_MCP_STATIC_ONLY === "1" ? { mcpStaticOnly: true } : {}),
+     ...(env.REA_MCP_MAX_RESPONSE_BYTES === undefined
+       ? {}
+       : { mcpMaxResponseBytes: env.REA_MCP_MAX_RESPONSE_BYTES }),
+diff --git a/src/config/types.ts b/src/config/types.ts
+index 7c3d41aabc..3ce99ba9ec 100644
+--- a/src/config/types.ts
++++ b/src/config/types.ts
+@@ -22,6 +22,7 @@ import type { McpOutputSchemaProfile } from "../contracts/mcpSchemaPresentation.
+ 
+ export interface AppConfig {
+   readonly mcpToolFamilies?: readonly McpToolFamilies[number][];
++  readonly mcpStaticOnly?: boolean;
+   readonly mcpMaxResponseBytes?: number;
+   readonly mcpMaxInputElements?: number;
+   readonly mcpToolsListPageBudget?: McpToolsListPageBudget;
+diff --git a/src/contracts/staticOnlyTools.ts b/src/contracts/staticOnlyTools.ts
+new file mode 100644
+index 0000000000..5f944d2779
+--- /dev/null
++++ b/src/contracts/staticOnlyTools.ts
+@@ -0,0 +1,7 @@
++import { TOOL_CONTRACTS } from "./toolContracts.js";
++
++export const STATIC_ONLY_TOOLS: ReadonlySet<string> = new Set(
++  TOOL_CONTRACTS.filter(
++    ({ effects }) => !effects.executesForeignCode && !effects.mutatesDevice,
++  ).map(({ name }) => name),
++);
+diff --git a/src/main/deferredRuntime.ts b/src/main/deferredRuntime.ts
+index 01523655be..0a519d8af7 100644
+--- a/src/main/deferredRuntime.ts
++++ b/src/main/deferredRuntime.ts
+@@ -134,8 +134,9 @@ export const runDeferred = async (
+   const toolFamilies = toolFamilyScope(config.mcpToolFamilies);
+   let firstCatalog: RecordedMcpCatalog | undefined = readCatalog();
+   if (
+-    config.mcpOutputSchemaProfile === "compact" &&
+-    firstCatalog.compactOutputSchemas === undefined
++    config.mcpStaticOnly === true ||
++    (config.mcpOutputSchemaProfile === "compact" &&
++      firstCatalog.compactOutputSchemas === undefined)
+   ) {
+     const { runEager } = await import("./eagerRuntime.js");
+     return runEager(dependencies, config);
+diff --git a/src/server/EvidenceMcpServerCore.ts b/src/server/EvidenceMcpServerCore.ts
+index b54b297014..1cc8086f90 100644
+--- a/src/server/EvidenceMcpServerCore.ts
++++ b/src/server/EvidenceMcpServerCore.ts
+@@ -128,6 +128,7 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
+   private catalogChangeDepth = 0;
+   private catalogChanged = false;
+   analysisSettings: AnalysisSettings | undefined;
++  permittedTools: ReadonlySet<string> | undefined;
+   withAdmittedAnalysis: WithAdmittedAnalysis | undefined;
+   toolAdmission: ToolAdmission | undefined;
+   private identity: CatalogIdentity | undefined;
+@@ -616,6 +617,7 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
+   }
+ 
+   advertisesTool(name: string): boolean {
++    if (this.permittedTools?.has(name) === false) return false;
+     return isToolAdvertised(
+       this.advertisedToolFamilies,
+       name,
+diff --git a/src/server/createServer.ts b/src/server/createServer.ts
+index f4013003e6..847513139a 100644
+--- a/src/server/createServer.ts
++++ b/src/server/createServer.ts
+@@ -36,6 +36,8 @@ import { FridaInstrumentationService } from "../application/frida/FridaInstrumen
+ import { EvidenceMcpServer } from "./EvidenceMcpServer.js";
+ import { catalogIdentityForToolFamilies } from "../contracts/catalog/catalogIdentity.js";
+ import { parseMcpToolFamilies } from "../config/mcpToolFamilies.js";
++import { parseMcpStaticOnly } from "../config/mcpStaticOnly.js";
++import { STATIC_ONLY_TOOLS } from "../contracts/staticOnlyTools.js";
+ import { parseMcpToolCatalogProfile } from "../config/mcpToolCatalogProfile.js";
+ import { createToolResultDelivery } from "./toolResult.js";
+ import { summarizeOverBudgetEvidenceCooperatively } from "../application/analysisView/AnalysisViewService.js";
+@@ -100,6 +102,7 @@ const createMcpServer = (
+   advertisedToolFamilies: ReadonlySet<string> | undefined,
+   inputElementBudget: string | undefined,
+   toolsListPageBudget: string | undefined,
++  permittedTools: ReadonlySet<string> | undefined,
+ ): EvidenceMcpServer => {
+   const configured = parseMcpInputBudget(inputElementBudget);
+   if (!configured.ok) throw configured.error;
+@@ -116,7 +119,9 @@ const createMcpServer = (
+       instructions: serverInstructions(
+         session !== undefined,
+         advertisedToolFamilies,
+-        (tool) => selectsTool(advertisedToolFamilies, tool),
++        (tool) =>
++          permittedTools?.has(tool) !== false &&
++          selectsTool(advertisedToolFamilies, tool),
+       ),
+     },
+     session === undefined
+@@ -166,6 +171,10 @@ export const createServer = (
+   );
+   if (!catalogProfile.ok) throw catalogProfile.error;
+   const advertisedToolFamilies = selectAdvertisedToolFamilies(environment);
++  const staticOnly = parseMcpStaticOnly(environment.REA_MCP_STATIC_ONLY);
++  if (!staticOnly.ok) throw staticOnly.error;
++  const permittedTools =
++    staticOnly.value === "1" ? STATIC_ONLY_TOOLS : undefined;
+   const providerEnvironment = snapshotEnvironment(
+     options.providerEnvironment ?? environment,
+     host.platform,
+@@ -296,7 +305,9 @@ export const createServer = (
+       advertisedToolFamilies,
+       environment.REA_MCP_MAX_INPUT_ELEMENTS,
+       environment.REA_MCP_TOOLS_LIST_PAGE_BYTES,
++      permittedTools,
+     );
++  server.permittedTools = permittedTools;
+   server.analysisSettings = analysisSettings;
+   if (options.mcpServer !== undefined) {
+     server.attachRuntime(
+diff --git a/src/server/staticOnly.test.ts b/src/server/staticOnly.test.ts
+new file mode 100644
+index 0000000000..e339067951
+--- /dev/null
++++ b/src/server/staticOnly.test.ts
+@@ -0,0 +1,49 @@
++import { describe, expect, it } from "vitest";
++
++import { TOOL_CONTRACTS } from "../contracts/toolContracts.js";
++import { providerlessMcp } from "../../tests/support/mcp/providerlessMcp.js";
++
++const forbidden = TOOL_CONTRACTS.filter(
++  ({ effects }) => effects.executesForeignCode || effects.mutatesDevice,
++).map(({ name }) => name);
++
++const listed = async (environment: NodeJS.ProcessEnv) => {
++  const { client } = await providerlessMcp({ environment });
++  const { tools } = await client.listTools();
++  return { client, names: new Set(tools.map(({ name }) => name)) };
++};
++
++describe("REA_MCP_STATIC_ONLY", () => {
++  it("advertises no tool that runs foreign code or changes a device", async () => {
++    const full = await listed({});
++    const limited = await listed({ REA_MCP_STATIC_ONLY: "1" });
++    expect(full.names).toContain("capture_process_scenario");
++    expect(forbidden.filter((name) => limited.names.has(name))).toEqual([]);
++    expect(limited.names).toContain("inspect_managed_artifact");
++  });
++
++  it("refuses a direct call of a hidden tool", async () => {
++    const { client } = await listed({ REA_MCP_STATIC_ONLY: "1" });
++    const result = await client
++      .callTool({ name: "capture_process_scenario", arguments: {} })
++      .then(
++        (value) => ({ isError: value.isError, text: JSON.stringify(value) }),
++        (error: unknown) => ({ isError: true, text: String(error) }),
++      );
++    expect(result.isError).toBe(true);
++    expect(result.text).toContain("disabled");
++  });
++
++  it("stays in force when the families are limited", async () => {
++    const { names } = await listed({
++      REA_MCP_STATIC_ONLY: "1",
++      REA_MCP_TOOL_FAMILIES: "session",
++    });
++    expect(names).toContain("open_binary");
++    expect(names).not.toContain("capture_process_scenario");
++  });
++
++  it("stops startup on an invalid value", async () => {
++    await expect(listed({ REA_MCP_STATIC_ONLY: "yes" })).rejects.toThrow("REA_MCP_STATIC_ONLY must be");
++  });
++});

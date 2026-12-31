@@ -1,0 +1,10 @@
+#!/bin/sh
+# DEP-8 smoke test: spawn the installed server and list its tools. Tools which
+# run foreign code must be absent.
+set -e
+out=$(mcprack server probe /usr/bin/mcp-server-rea)
+printf '%s\n' "$out"
+if printf '%s\n' "$out" | grep -q capture_process_scenario; then
+  echo "static-only mode is not in effect" >&2
+  exit 1
+fi

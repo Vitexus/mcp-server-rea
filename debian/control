@@ -1,0 +1,58 @@
+Source: mcp-server-rea
+Section: utils
+Priority: optional
+Maintainer: Vítězslav Dvořák <info@vitexsoftware.cz>
+Build-Depends:
+ appstream,
+ ca-certificates,
+ curl,
+ debhelper-compat (= 13),
+ xz-utils,
+Standards-Version: 4.7.0
+Homepage: https://github.com/Vitexus/mcp-server-rea
+Vcs-Git: https://github.com/Vitexus/mcp-server-rea.git
+Vcs-Browser: https://github.com/Vitexus/mcp-server-rea
+Rules-Requires-Root: no
+
+Package: mcp-server-rea
+Architecture: amd64
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+ hicolor-icon-theme,
+Suggests:
+ binwalk,
+ default-jre-headless,
+ mcprack-mcp-server-rea,
+ tshark,
+ wabt,
+ yara,
+Description: MCP server for reverse engineering (REA, static analysis)
+ REA (Reverse Engineer Anything) is a Model Context Protocol server that lets
+ AI assistants inspect binaries, archives, packages, firmware images and
+ applications.
+ .
+ The packaged launcher starts in static-only mode: tools that would run
+ foreign code or change a device are disabled. REA itself does not confine
+ file access; use mcprack-mcp-server-rea when serving several users.
+ .
+ This package bundles its npm dependencies and a private Node.js runtime
+ under /usr/lib/mcp-server-rea, as neither is available in the Debian archive
+ in the required versions.
+
+Package: mcprack-mcp-server-rea
+Architecture: all
+Depends:
+ ${misc:Depends},
+ adduser,
+ bubblewrap,
+ mcp-server-rea (= ${binary:Version}),
+ mcprack (>= 1.15.0~),
+ python3,
+Description: Registers the REA MCP server into the mcprack catalog, sandboxed
+ Installing this package registers REA as an MCP server in the local mcprack
+ instance; removing it unregisters it again.
+ .
+ REA does not run inside mcprack. Each connection gets its own systemd service
+ and a bubblewrap sandbox without network access, which sees only the files
+ placed in the directory of that user.

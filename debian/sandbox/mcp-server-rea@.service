@@ -1,0 +1,22 @@
+[Unit]
+Description=Sandboxed REA MCP server
+CollectMode=inactive-or-failed
+
+[Service]
+User=mcp-server-rea
+Group=mcp-server-rea
+ExecStart=/usr/lib/mcprack-mcp-server-rea/sandbox
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Slice=mcpserverrea.slice
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/mcp-server-rea/work
+InaccessiblePaths=-/etc/mcprack -/var/lib/mcprack
+MemoryMax=2G
+CPUQuota=200%
+TasksMax=256

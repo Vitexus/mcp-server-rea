@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+"""Catalog command of the REA server: relay stdio to its sandboxed service.
+
+The first line sent over the socket names the tenant, taken from REA_TENANT,
+which mcprack sets per user.
+"""
+import os
+import socket
+import sys
+import threading
+
+SOCKET = "/run/mcp-server-rea/mcp.sock"
+
+
+def upstream(conn):
+    while data := os.read(0, 65536):
+        conn.sendall(data)
+    conn.shutdown(socket.SHUT_WR)
+
+
+def main():
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        conn.connect(sys.argv[1] if len(sys.argv) > 1 else SOCKET)
+    except OSError as exc:
+        sys.exit(f"mcp-server-rea: cannot connect to the sandbox service: {exc}")
+    tenant = os.environ.get("REA_TENANT", "").replace("\n", "")
+    conn.sendall(f"{tenant}\n".encode())
+    threading.Thread(target=upstream, args=(conn,), daemon=True).start()
+    while data := conn.recv(65536):
+        while data:
+            data = data[os.write(1, data):]
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,7 @@
+Tests: test-version
+Depends: mcp-server-rea
+Restrictions: allow-stderr
+
+Tests: smoke
+Depends: @, mcprack (>= 1.15.0~)
+Restrictions: allow-stderr

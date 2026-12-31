@@ -86,3 +86,15 @@ website/.i18n-*/
 .impeccable/
 PRODUCT.md
 DESIGN.md
+
+# Debian build
+debian/.debhelper/
+debian/build/
+debian/debhelper-build-stamp
+debian/patched-stamp
+debian/files
+debian/*.substvars
+debian/*.debhelper
+debian/*.debhelper.log
+debian/mcp-server-rea/
+debian/mcprack-mcp-server-rea/

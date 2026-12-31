@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# Customer samples and results are removed only on purge.
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/mcp-server-rea
+fi
+
+#DEBHELPER#
+
+exit 0

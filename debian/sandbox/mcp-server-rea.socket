@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket of the sandboxed REA MCP server
+
+[Socket]
+ListenStream=/run/mcp-server-rea/mcp.sock
+SocketUser=root
+SocketGroup=mcprack
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,35 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  configure)
+    if ! getent passwd mcp-server-rea >/dev/null; then
+      adduser --system --group --no-create-home \
+        --home /var/lib/mcp-server-rea mcp-server-rea
+    fi
+    # targets/<tenant> is filled by the administrator, work/<tenant> by REA
+    install -d -o root -g root -m 0755 /var/lib/mcp-server-rea
+    install -d -o root -g mcp-server-rea -m 0751 /var/lib/mcp-server-rea/targets
+    install -d -o mcp-server-rea -g mcp-server-rea -m 0700 /var/lib/mcp-server-rea/work
+    ;;
+esac
+
+#DEBHELPER#
+
+# Registered after the socket is running.
+case "$1" in
+  configure)
+    if getent passwd mcprack >/dev/null 2>&1 && [ -d /usr/lib/mcprack ]; then
+      su -s /bin/sh mcprack -c "cd /usr/lib/mcprack && set -a; . /etc/mcprack/env; set +a; \
+        mcprack server create mcp-server-rea \
+          --label 'REA reverse engineering' \
+          --transport stdio \
+          --command /usr/lib/mcprack-mcp-server-rea/connect \
+          --category debian \
+          --default-env 'REA_TENANT=u{MCPRACK_USER_UID}' \
+          --enabled" || true
+    fi
+    ;;
+esac
+
+exit 0

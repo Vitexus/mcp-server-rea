@@ -1,0 +1,12 @@
+#!/bin/sh
+# REA on stdio. Static-only unless the caller explicitly says otherwise.
+export REA_MCP_STATIC_ONLY="${REA_MCP_STATIC_ONLY:-1}"
+export REA_MCP_TOOL_FAMILIES="${REA_MCP_TOOL_FAMILIES:-session,artifact,managed,firmware,uefi,android,jvm,application}"
+
+node=/usr/lib/mcp-server-rea/bin/node
+cli=/usr/lib/mcp-server-rea/app/scripts/rea.mjs
+
+case "${1:-}" in
+  --version|--help) exec "$node" "$cli" "$@" ;;
+esac
+exec "$node" "$cli" mcp "$@"

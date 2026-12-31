@@ -1,0 +1,87 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE = 1
+
+# Private runtime; REA needs a newer Node.js than Debian ships.
+NODE_VERSION = 22.24.0
+NODE_SHA256 = d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+NODE_DIST = node-v$(NODE_VERSION)-linux-x64
+
+export HOME = $(CURDIR)/debian/build/home
+export npm_config_cache = $(CURDIR)/debian/build/npm-cache
+export HUSKY = 0
+export DO_NOT_TRACK = 1
+export TURBO_TELEMETRY_DISABLED = 1
+export PATH := $(CURDIR)/debian/build/$(NODE_DIST)/bin:$(PATH)
+
+PKG = debian/mcp-server-rea
+LIB = $(PKG)/usr/lib/mcp-server-rea
+COMPANION = debian/mcprack-mcp-server-rea
+STAGE = $(CURDIR)/debian/build/stage
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir -p debian/build/home
+	curl --fail --silent --show-error --location --retry 3 \
+	    -o debian/build/$(NODE_DIST).tar.xz \
+	    https://nodejs.org/dist/v$(NODE_VERSION)/$(NODE_DIST).tar.xz
+	echo "$(NODE_SHA256)  debian/build/$(NODE_DIST).tar.xz" | sha256sum -c -
+	tar -C debian/build -xJf debian/build/$(NODE_DIST).tar.xz
+	patch -p1 --forward --no-backup-if-mismatch < debian/patches/static-only.patch
+	touch debian/patched-stamp
+
+override_dh_auto_build:
+	npm ci --no-audit --no-fund
+	npm run build
+
+override_dh_auto_test:
+	npx vitest run src/server/staticOnly.test.ts
+	appstreamcli validate --pedantic --no-net \
+	    debian/mcp-server-rea.metainfo.xml
+
+override_dh_auto_install:
+	mkdir -p $(STAGE)/app
+	npm pack --ignore-scripts --pack-destination $(STAGE)
+	tar -C $(STAGE)/app --strip-components=1 -xzf $(STAGE)/rea-agents-*.tgz
+	cp package-lock.json $(STAGE)/app/
+	cd $(STAGE)/app && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+	# frida is for dynamic instrumentation, which static-only mode disables
+	rm -rf $(STAGE)/app/node_modules/frida $(STAGE)/app/node_modules/.bin \
+	    $(STAGE)/app/node_modules/.package-lock.json \
+	    $(STAGE)/app/package-lock.json
+	install -d $(LIB)
+	cp -a $(STAGE)/app $(LIB)/app
+	install -D -m 755 debian/build/$(NODE_DIST)/bin/node $(LIB)/bin/node
+	install -D -m 644 debian/build/$(NODE_DIST)/LICENSE \
+	    $(PKG)/usr/share/doc/mcp-server-rea/LICENSE.node
+	install -D -m 755 debian/mcp-server-rea.wrapper $(PKG)/usr/bin/mcp-server-rea
+	install -D -m 644 debian/server.json \
+	    $(PKG)/usr/share/mcp-server-rea/server.json
+	install -D -m 644 debian/mcp-server-rea.metainfo.xml \
+	    $(PKG)/usr/share/metainfo/cz.vitexsoftware.mcp-server-rea.metainfo.xml
+	install -D -m 644 debian/mcp-server-rea.svg \
+	    $(PKG)/usr/share/icons/hicolor/scalable/apps/cz.vitexsoftware.mcp-server-rea.svg
+	install -D -m 755 debian/sandbox/connect \
+	    $(COMPANION)/usr/lib/mcprack-mcp-server-rea/connect
+	install -D -m 755 debian/sandbox/sandbox \
+	    $(COMPANION)/usr/lib/mcprack-mcp-server-rea/sandbox
+	install -D -m 644 -t $(COMPANION)/usr/lib/systemd/system \
+	    debian/sandbox/mcp-server-rea.socket \
+	    debian/sandbox/mcp-server-rea@.service \
+	    debian/sandbox/mcpserverrea.slice
+
+override_dh_installsystemd:
+	dh_installsystemd -pmcprack-mcp-server-rea mcp-server-rea.socket
+
+# Keep the official Node.js binary and prebuilt modules as published.
+override_dh_strip:
+	dh_strip -Xusr/lib/mcp-server-rea
+
+override_dh_dwz:
+
+override_dh_auto_clean:
+	if [ -e debian/patched-stamp ]; then \
+	    patch -p1 -R < debian/patches/static-only.patch; fi
+	rm -rf debian/patched-stamp debian/build dist node_modules

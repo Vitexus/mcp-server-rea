@@ -1,0 +1,49 @@
+#!/bin/sh
+# Started by mcp-server-rea@.service with the connection on stdin and stdout.
+# Reads the tenant line, then runs REA where it sees only that tenant's files.
+set -eu
+
+base=/var/lib/mcp-server-rea
+
+# read takes one byte at a time from a socket, so the MCP stream stays intact.
+IFS= read -r tenant || tenant=
+# The only accepted form is u<user id>-<account creation time>.
+case $tenant in
+  u*[!0-9-]* | u*-*-* | u-* | *-) tenant= ;;
+  u[0-9]*-[0-9]*) ;;
+  *) tenant= ;;
+esac
+
+# Without a valid tenant both directories are empty (enough to list tools).
+set -- --tmpfs /work
+targets='--dir /targets'
+if [ -n "$tenant" ]; then
+  mkdir -p -m 0700 "$base/work/$tenant"
+  set -- --bind "$base/work/$tenant" /work
+  if [ -d "$base/targets/$tenant" ] && [ ! -L "$base/targets/$tenant" ]; then
+    targets="--ro-bind $base/targets/$tenant /targets"
+  fi
+fi
+
+# $targets is split on purpose: its words contain only the validated tenant.
+# shellcheck disable=SC2086
+exec bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
+  --clearenv \
+  --setenv PATH /usr/bin:/bin \
+  --setenv HOME /work \
+  --setenv LANG C.UTF-8 \
+  --setenv REA_MCP_STATIC_ONLY 1 \
+  --setenv REA_MCP_TOOL_FAMILIES session,artifact,managed,firmware,uefi,android,jvm,application \
+  --ro-bind /usr /usr \
+  --symlink usr/bin /bin \
+  --symlink usr/sbin /sbin \
+  --symlink usr/lib /lib \
+  --symlink usr/lib64 /lib64 \
+  --ro-bind-try /etc/alternatives /etc/alternatives \
+  --proc /proc \
+  --dev /dev \
+  --tmpfs /tmp \
+  $targets "$@" \
+  --remount-ro / \
+  --chdir /work \
+  /usr/bin/mcp-server-rea
